@@ -3,7 +3,7 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/);
 versionado [SemVer](https://semver.org/lang/es/).
 
-## [Sin publicar]
+## [0.2.1] - 2026-12-08
 
 ### Añadido
 - **Análisis de políticas de cookies** ampliado en el check `auth`: captura
@@ -62,5 +62,6 @@ versionado [SemVer](https://semver.org/lang/es/).
   runners externos (Postman, Schemathesis, Nuclei, ZAP, SARIF/JSON); reporte
   HTML autocontenido; gate de alcance y redacción de secretos; CLI y GUI.
 
+[0.2.1]: https://github.com/RogerF5-Security/Api-Sec-Auditor/releases/tag/v0.2.1
 [0.2.0]: https://github.com/RogerF5-Security/Api-Sec-Auditor/releases/tag/v0.2.0
 [0.1.0]: https://github.com/RogerF5-Security/Api-Sec-Auditor/releases/tag/v0.1.0
