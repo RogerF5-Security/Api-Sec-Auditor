@@ -1,0 +1,59 @@
+# ============================================================================
+# api-sec-auditor — configuración de ejemplo
+# Uso EXCLUSIVO en auditorías autorizadas con permiso escrito del propietario.
+# ============================================================================
+
+# Allowlist de hosts dentro del alcance autorizado. Admite comodines fnmatch.
+# Un objetivo cuyo host NO esté aquí se RECHAZA antes de emitir cualquier petición.
+# (Puedes omitir esta lista y usar --auto-scope para derivarla de los targets.)
+allowed_hosts:
+  - "api.ejemplo-interno.local"
+  - "*.staging.ejemplo.com"
+  - "10.10.0.5"
+
+# Permite hosts privados/IPs internas (normalmente true en auditoría interna).
+allow_private: true
+
+# ----------------------------------------------------------------------------
+# Objetivos. Cada uno puede ser una URL simple o un objeto con cabeceras.
+# auth_header: el valor se usa en las peticiones pero SIEMPRE se redacta en el
+#              reporte y la evidencia. Nunca se escribe en claro.
+# ----------------------------------------------------------------------------
+targets:
+  - name: "API principal - raíz"
+    url: "https://api.ejemplo-interno.local/api/v1/"
+    verify_tls: true
+    # auth_header: "Bearer eyJ..."        # opcional; redactado en evidencia
+    extra_headers:
+      Accept: "application/json"
+
+  - name: "Health"
+    url: "https://api.ejemplo-interno.local/health"
+
+# ----------------------------------------------------------------------------
+# Runners externos (opcionales). Si el binario no está en PATH => 'skipped'.
+# Todos configurados en modo no destructivo.
+# ----------------------------------------------------------------------------
+runners:
+  postman:
+    enabled: false
+    collection: "C:/ruta/a/coleccion.postman_collection.json"
+    environment: "C:/ruta/a/entorno.postman_environment.json"
+
+  schemathesis:
+    enabled: false
+    schema_url: "https://api.ejemplo-interno.local/openapi.json"
+    base_url: "https://api.ejemplo-interno.local"
+    checks: "all"
+
+  nuclei:
+    enabled: false
+    tags: "exposure,misconfig,tech,ssl"
+    # Se excluyen plantillas intrusivas/DoS por defecto en el runner.
+
+  zap:
+    enabled: false        # Sólo passive/baseline; el active scan queda manual.
+
+  # Importa hallazgos de otros escáneres (SARIF o JSON genérico).
+  sarif_import:
+    - "C:/ruta/a/resultados.sarif"

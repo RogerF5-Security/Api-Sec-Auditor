@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "api-sec-auditor"
+version = "0.1.0"
+description = "Auditor defensivo (no destructivo) de APIs para auditorías autorizadas."
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "Roger Arana" }]
+dependencies = [
+    "httpx>=0.27",
+    "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+requests = ["requests>=2.31"]
+gui = ["customtkinter>=5.2"]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+api-sec-auditor = "apisecauditor.cli:main"
+
+[project.gui-scripts]
+api-sec-auditor-gui = "apisecauditor.gui:main"
+
+[tool.setuptools.packages.find]
+include = ["apisecauditor*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

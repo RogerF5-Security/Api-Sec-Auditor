@@ -1,0 +1,27 @@
+# Entornos / caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Configuración local del auditor (puede contener objetivos reales / credenciales)
+config.yaml
+*.local.yaml
+*.local.json
+
+# Salidas generadas (reportes y evidencia de ejecuciones reales)
+reporte_api.html
+reporte_api.json
+*.report.html
+*.report.json
+asa-output/
+workdir/
+runs/
+
+# Ajustes de GUI / sistema
+gui_settings.json
+.DS_Store
+Thumbs.db

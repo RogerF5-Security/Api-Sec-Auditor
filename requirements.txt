@@ -1,0 +1,9 @@
+# Dependencias de ejecución
+httpx>=0.27          # cliente HTTP preferente (fallback a requests si no está)
+PyYAML>=6.0          # lectura de config YAML (los .json no la requieren)
+
+# Opcional (fallback si httpx no está disponible)
+# requests>=2.31
+
+# Desarrollo / pruebas
+# pytest>=8.0
