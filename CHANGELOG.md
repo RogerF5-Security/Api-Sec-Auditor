@@ -3,6 +3,19 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/);
 versionado [SemVer](https://semver.org/lang/es/).
 
+## [Sin publicar]
+
+### Añadido
+- **Análisis de políticas de cookies** ampliado en el check `auth`: captura
+  **todas** las `Set-Cookie` (antes se perdían cookies al colapsar la cabecera)
+  y añade reglas `SameSite=None` con Secure (cross-site, Baja·WARN),
+  `SameSite` ausente (Baja·WARN) y cookie de larga duración (Max-Age > ~6 meses,
+  Info·WARN, CWE-539), además de las existentes (flags faltantes, `SameSite=None`
+  sin Secure). Nuevo campo `HttpProbe.set_cookies`.
+
+### Pruebas
+- Suite ampliada a **95 pruebas**.
+
 ## [0.2.0] - 2026-12-08
 
 ### Añadido

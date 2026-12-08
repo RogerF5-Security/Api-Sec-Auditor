@@ -4,7 +4,10 @@ No realiza fuerza bruta ni forja de tokens contra el objetivo."""
 from __future__ import annotations
 import base64
 import json
+import re
 from ..models import Target, Finding, Severity, Status, HttpProbe
+
+_LONG_COOKIE_SECONDS = 180 * 86400  # ~6 meses: umbral para "cookie de larga duración"
 
 
 def _b64url(s: str) -> bytes:
@@ -118,45 +121,88 @@ def run(target: Target, client) -> list[Finding]:
                     description="El token no define expiración.",
                     remediation="Incluir 'exp' con una vigencia corta."))
 
-    # 4) Políticas de cookies
+    # 4) Políticas de cookies (analiza TODAS las Set-Cookie observadas)
     probe = no_auth if not no_auth.error else client.request("GET", target.url)
-    setck = None
-    for k, v in probe.headers.items():
-        if k.lower() == "set-cookie":
-            setck = v  # ya redactado el valor; evaluamos atributos presentes abajo con una 2ª lectura
-    if setck is not None:
-        # releer atributos en crudo (sin el valor) mediante una petición directa controlada
-        flags = _cookie_flags(client, target)
-        for cname, attrs in flags.items():
-            missing = [a for a in ("Secure", "HttpOnly") if a.lower() not in attrs]
-            if missing:
-                out.append(Finding(
-                    id=f"cookie-flags-{cname}", title=f"Cookie '{cname}' sin {'/'.join(missing)}",
-                    severity=Severity.MEDIUM if "HttpOnly" in missing else Severity.LOW,
-                    status=Status.FAIL, check="auth", target=target.url, owasp="A05:2025", cwe="CWE-1004",
-                    description=f"Atributos presentes: {sorted(attrs)}.",
-                    remediation="Marcar cookies de sesión con Secure, HttpOnly y SameSite adecuado."))
-            if "samesite=none" in attrs and "secure" not in attrs:
-                out.append(Finding(
-                    id=f"cookie-samesite-{cname}", title=f"Cookie '{cname}' SameSite=None sin Secure",
-                    severity=Severity.MEDIUM, status=Status.FAIL, check="auth", target=target.url,
-                    owasp="A05:2025", cwe="CWE-1275", description="SameSite=None requiere Secure.",
-                    remediation="Añadir Secure o cambiar SameSite a Lax/Strict."))
+    for cname, attrs in _collect_cookies(probe).items():
+        secure = "secure" in attrs
+        httponly = "httponly" in attrs
+        samesite = next((a.split("=", 1)[1] for a in attrs
+                         if a.startswith("samesite=") and "=" in a), None)
+        missing = [lbl for lbl, present in (("Secure", secure), ("HttpOnly", httponly)) if not present]
+        if missing:
+            out.append(Finding(
+                id=f"cookie-flags-{cname}", title=f"Cookie '{cname}' sin {'/'.join(missing)}",
+                severity=Severity.MEDIUM if "HttpOnly" in missing else Severity.LOW,
+                status=Status.FAIL, check="auth", target=target.url, owasp="A05:2025", cwe="CWE-1004",
+                evidence=[probe], description=f"Atributos presentes: {sorted(attrs)}.",
+                remediation="Marcar cookies de sesión con Secure, HttpOnly y SameSite adecuado."))
+        if samesite == "none" and not secure:
+            out.append(Finding(
+                id=f"cookie-samesite-{cname}", title=f"Cookie '{cname}' SameSite=None sin Secure",
+                severity=Severity.MEDIUM, status=Status.FAIL, check="auth", target=target.url,
+                owasp="A05:2025", cwe="CWE-1275", evidence=[probe],
+                description="SameSite=None requiere Secure.",
+                remediation="Añadir Secure o cambiar SameSite a Lax/Strict."))
+        elif samesite == "none" and secure:
+            out.append(Finding(
+                id=f"cookie-samesite-none-{cname}",
+                title=f"Cookie '{cname}' con SameSite=None (se envía cross-site)",
+                severity=Severity.LOW, status=Status.WARN, check="auth", target=target.url,
+                owasp="A05:2025", cwe="CWE-1275", evidence=[probe],
+                description="La cookie usa SameSite=None con Secure, por lo que se envía en peticiones "
+                            "cross-site. INDICADOR por validar: si no requiere contexto cross-site, fijar "
+                            "SameSite=Lax/Strict reduce la exposición y la superficie de CSRF.",
+                remediation="Usar SameSite=Lax/Strict salvo que un flujo cross-site legítimo requiera None."))
+        elif samesite is None:
+            out.append(Finding(
+                id=f"cookie-samesite-missing-{cname}", title=f"Cookie '{cname}' sin atributo SameSite",
+                severity=Severity.LOW, status=Status.WARN, check="auth", target=target.url,
+                owasp="A05:2025", cwe="CWE-1275", evidence=[probe],
+                description="La cookie no declara SameSite; el valor por defecto depende del navegador. "
+                            "Conviene fijarlo de forma explícita.",
+                remediation="Declarar SameSite=Lax (o Strict) explícitamente."))
+        maxage = _cookie_max_age_seconds(attrs)
+        if maxage is not None and maxage > _LONG_COOKIE_SECONDS:
+            out.append(Finding(
+                id=f"cookie-longlived-{cname}",
+                title=f"Cookie '{cname}' de larga duración (~{maxage // 86400} días)",
+                severity=Severity.INFO, status=Status.WARN, check="auth", target=target.url,
+                owasp="A05:2025", cwe="CWE-539", evidence=[probe],
+                description="La cookie persiste mucho tiempo en el cliente. Si identifica al usuario o al "
+                            "dispositivo, amplía la ventana de robo/reutilización. Por validar según su propósito.",
+                remediation="Acotar la vigencia al mínimo necesario; no persistir identificadores sensibles."))
     return out
 
 
-def _cookie_flags(client, target) -> dict:
-    """Lee atributos (no valores) de las cookies Set-Cookie para evaluarlos."""
-    import re
-    # petición directa sin redacción de atributos: pedimos sólo nombres+flags
-    p = client.request("GET", target.url)
-    result = {}
-    for k, v in p.headers.items():
-        if k.lower() == "set-cookie":
-            # v viene redactado como ***REDACTED*** en el valor; recuperamos flags de la cadena original
-            # al estar redactado, inferimos flags desde la propia cadena redactada que conserva atributos
-            m = re.split(r";\s*", v)
-            name = m[0].split("=")[0].strip() if m else "cookie"
-            attrs = {a.strip().lower() for a in m[1:]}
-            result[name] = attrs
+def _parse_set_cookie(raw: str) -> tuple[str, set[str]]:
+    """Devuelve (nombre, {atributos en minúscula}) de una cabecera Set-Cookie
+    (ya redactada: el valor es ***REDACTED*** pero los atributos se conservan)."""
+    parts = re.split(r";\s*", raw.strip())
+    name = parts[0].split("=", 1)[0].strip() if parts and parts[0] else "cookie"
+    attrs = {a.strip().lower() for a in parts[1:] if a.strip()}
+    return name or "cookie", attrs
+
+
+def _collect_cookies(probe) -> dict[str, set[str]]:
+    """Reúne los atributos de todas las Set-Cookie del probe (lista cruda si está,
+    si no la cabecera combinada), fusionando por nombre de cookie."""
+    raws = list(getattr(probe, "set_cookies", None) or [])
+    if not raws:
+        for k, v in probe.headers.items():
+            if k.lower() == "set-cookie" and v:
+                raws.append(v)
+    result: dict[str, set[str]] = {}
+    for raw in raws:
+        name, attrs = _parse_set_cookie(raw)
+        result.setdefault(name, set()).update(attrs)
     return result
+
+
+def _cookie_max_age_seconds(attrs: set[str]) -> int | None:
+    for a in attrs:
+        if a.startswith("max-age="):
+            try:
+                return int(a.split("=", 1)[1])
+            except ValueError:
+                return None
+    return None

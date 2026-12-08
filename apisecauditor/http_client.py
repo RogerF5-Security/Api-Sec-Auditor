@@ -6,7 +6,7 @@ from typing import Optional
 from urllib.parse import urlparse
 
 from .models import HttpProbe
-from .redact import redact_headers, redact_text
+from .redact import redact_headers, redact_text, _redact_cookie_value
 
 try:
     import httpx
@@ -79,6 +79,7 @@ class HttpClient:
                                   follow_redirects=follow_redirects) as c:
                     r = c.request(method, url, headers=h, content=data)
                 resp_headers = dict(r.headers)
+                raw_cookies = list(r.headers.get_list("set-cookie"))
                 status, reason = r.status_code, r.reason_phrase
                 text = r.text[:_BODY_MAX]
                 loc = r.headers.get("location")
@@ -87,6 +88,11 @@ class HttpClient:
                                      timeout=self.timeout, verify=verify,
                                      allow_redirects=follow_redirects)
                 resp_headers = dict(r.headers)
+                try:  # urllib3 HTTPHeaderDict conserva múltiples Set-Cookie
+                    raw_cookies = list(r.raw.headers.getlist("Set-Cookie"))
+                except Exception:
+                    one = r.headers.get("set-cookie")
+                    raw_cookies = [one] if one else []
                 status, reason = r.status_code, r.reason
                 text = r.text[:_BODY_MAX]
                 loc = r.headers.get("location")
@@ -96,6 +102,7 @@ class HttpClient:
                 latency_ms=round(latency, 1), reason=reason,
                 redirected_to=redact_text(loc) if loc else None,
                 headers=redact_headers(resp_headers),
+                set_cookies=[_redact_cookie_value(c) for c in raw_cookies if c],
                 body_snippet=redact_text(text),
             )
         except Exception as e:  # noqa

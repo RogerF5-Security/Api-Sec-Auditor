@@ -54,6 +54,7 @@ class HttpProbe:
     reason: str = ""
     redirected_to: Optional[str] = None
     headers: dict[str, str] = field(default_factory=dict)
+    set_cookies: list[str] = field(default_factory=list)  # Set-Cookie crudos (valor redactado, atributos intactos)
     body_snippet: str = ""
     error: Optional[str] = None
     tls_verified: Optional[bool] = None   # True=verificado OK, False=canal sin verificar, None=n/a
