@@ -1,5 +1,7 @@
 # api-sec-auditor
 
+[![CI](https://github.com/RogerF5-Security/Api-Sec-Auditor/actions/workflows/ci.yml/badge.svg)](https://github.com/RogerF5-Security/Api-Sec-Auditor/actions/workflows/ci.yml)
+
 Auditor **defensivo** y **no destructivo** de APIs para auditorías autorizadas.
 Evalúa postura de seguridad, disponibilidad, autenticación/autorización,
 configuración de cabeceras/CORS/TLS y superficie expuesta; consolida resultados
