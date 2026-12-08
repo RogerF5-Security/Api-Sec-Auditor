@@ -43,7 +43,7 @@ python -m pip install -r requirements.txt
 python -m pip install -e .
 ```
 
-Requiere Python ≥ 3.10. `httpx` es el cliente preferente (si no está, usa
+Requiere Python ≥ 3.12. `httpx` es el cliente preferente (si no está, usa
 `requests`). `PyYAML` sólo es necesario para configs `.yaml` (los `.json` no).
 
 ## Uso
