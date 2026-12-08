@@ -18,6 +18,23 @@ peticiones mutadoras.
 > propietario del activo. No incluye rutinas de explotación ni ataques de
 > denegación de servicio.
 
+## Capturas
+
+> Las imágenes corresponden a una **demo local con datos ficticios** (un mock
+> deliberadamente inseguro en `127.0.0.1`); no muestran ningún activo real.
+
+**GUI — panel de configuración y tabla de hallazgos**
+
+![GUI de api-sec-auditor con la tabla de hallazgos poblada](docs/img/gui-hallazgos.png)
+
+**GUI — detalle de un hallazgo (evidencia con secretos redactados)**
+
+![Detalle de hallazgo mostrando la evidencia con api_key y ssn redactados](docs/img/gui-detalle-redaccion.png)
+
+**Reporte HTML — resumen ejecutivo y cobertura OWASP API Security Top 10 (2023)**
+
+![Reporte HTML con el resumen por severidad y la tabla de cobertura OWASP](docs/img/reporte-html.png)
+
 ## Garantías de seguridad del propio tool
 
 - **Gate de alcance:** cada objetivo se valida contra una *allowlist* de hosts
