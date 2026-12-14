@@ -5,9 +5,16 @@
 Auditor **defensivo** y **no destructivo** de APIs para auditorías autorizadas.
 Evalúa postura de seguridad, disponibilidad, autenticación/autorización,
 configuración de cabeceras/CORS/TLS y superficie expuesta; consolida resultados
-de herramientas externas (Postman CLI, Schemathesis, Nuclei, ZAP, SARIF/JSON) y
-genera un **reporte HTML autocontenido** con una **tabla de cobertura OWASP API
-Security Top 10 (2023)** (qué evalúa cada check y qué queda "por validar").
+de herramientas externas (Postman CLI, Schemathesis, Nuclei, ZAP, **graphw00f**,
+**jwt_tool**, SARIF/JSON) y genera un **reporte HTML autocontenido** y un **informe
+formal en Markdown**, ambos con una **tabla de cobertura OWASP API Security Top 10
+(2023)** (qué evalúa cada check y qué queda "por validar").
+
+**graphw00f** (BSD-3) y **jwt_tool** (GPLv3) se integran **como runners** (frontera
+de proceso, sin copiar su código): graphw00f hace *fingerprint* del motor GraphQL;
+jwt_tool se usa **sólo** para decodificar y analizar localmente el token de prueba
+(no envía peticiones al objetivo ni forja/ataca tokens). Así la licencia GPLv3 de
+jwt_tool no afecta a este código y ambos *upstreams* siguen siendo actualizables.
 
 El runner **Schemathesis** es **no destructivo por defecto** (`safe_methods: true`):
 restringe la ejecución a métodos seguros (GET/HEAD/OPTIONS) de forma consciente de
@@ -69,8 +76,8 @@ Requiere Python ≥ 3.12. `httpx` es el cliente preferente (si no está, usa
 # 1) Copia y edita la configuración
 copy config.example.yaml config.yaml
 
-# 2) Ejecuta la auditoría
-python -m apisecauditor -c config.yaml -o reporte_api.html --json reporte_api.json
+# 2) Ejecuta la auditoría (HTML + JSON + informe formal Markdown)
+python -m apisecauditor -c config.yaml -o reporte_api.html --json reporte_api.json --md reporte_api.md
 
 # Derivar el alcance de los propios targets (si no defines allowed_hosts):
 python -m apisecauditor -c config.yaml --auto-scope -o reporte_api.html
@@ -111,6 +118,7 @@ entorno `.venv`, instalan `customtkinter` si falta y lanzan la GUI.
 | `-c, --config` | Config YAML/JSON con `targets` y `allowed_hosts`. (obligatorio) |
 | `-o, --output` | Ruta del reporte HTML (por defecto `reporte_api.html`). |
 | `--json` | Volcado JSON adicional del resumen. |
+| `--md, --markdown` | Informe formal en Markdown (convertible a DOCX/PDF con pandoc). |
 | `--checks` | `availability,headers_cors_tls,auth,surface,api_posture` (por defecto, todos). |
 | `--timeout` | Timeout HTTP por petición (s, por defecto 15). |
 | `--insecure` | Desactiva verificación TLS (sólo autorizado). |
@@ -156,7 +164,21 @@ Se activan en la sección `runners:` del config. Todos en modo no destructivo:
 - **Nuclei**: plantillas `exposure,misconfig,tech,ssl`; excluye
   `intrusive,dos,fuzz,brute,sqli,xss` y limita *rate*/concurrencia.
 - **ZAP** (`zap-cli`): sólo baseline/pasivo; el *active scan* queda manual.
+- **graphw00f** (`graphw00f`): *fingerprint* del motor GraphQL + detección de
+  endpoint. Reconocimiento pasivo; emite el motor identificado y su *attack
+  surface matrix* (OWASP API9).
+- **jwt_tool** (`jwt_tool`): decodificación/análisis estructural **local** del
+  Bearer del objetivo (alg, claims, expiración). **Nunca** se le pasan
+  `-t/-M/-X/-S/-T/-I/-C`: no envía peticiones ni forja/ataca tokens.
 - **SARIF/JSON importer**: incorpora hallazgos de otros escáneres.
+
+> **Autolocalización de graphw00f/jwt_tool.** Si este paquete vive en
+> `…/API-Audit/api-sec-auditor`, los runners localizan `…/API-Audit/graphw00f` y
+> `…/API-Audit/jwt_tool` y usan el `.venv` de cada uno automáticamente. Si están en
+> otra ruta, indícalo con `script`/`python` en el config (o las variables de
+> entorno `APISECAUDITOR_GRAPHW00F` / `APISECAUDITOR_JWT_TOOL`). jwt_tool requiere
+> un `~/.jwt_tool/jwtconf.ini` válido: el runner lo **siembra** si falta o está
+> corrupto (evita el fallo de `createConfig()` en Python ≥ 3.12).
 
 ## Pruebas
 
@@ -165,8 +187,9 @@ python -m pytest -q
 ```
 
 Cubren: redacción de secretos, parsers (Nuclei JSONL, SARIF, JSON genérico,
-Postman), `subprocess` seguro (mock), gate de alcance, checks con cliente
-simulado y generación/escape del HTML.
+Postman, graphw00f, jwt_tool), siembra del `jwtconf.ini`, `subprocess` seguro
+(mock), gate de alcance, checks con cliente simulado y generación/escape del
+HTML y del informe Markdown.
 
 ## Estructura
 
@@ -178,8 +201,9 @@ apisecauditor/
   scope.py          # allowlist de hosts
   http_client.py    # cliente HTTP defensivo (httpx/requests)
   checks/           # availability, headers_cors_tls, auth, surface, api_posture
-  runners/          # base + postman + externos (schemathesis/nuclei/zap) + SARIF
-  reporter.py       # reporte HTML autocontenido
+  runners/          # base + postman + externos (schemathesis/nuclei/zap)
+                    #   + api_tools (graphw00f, jwt_tool) + SARIF
+  reporter.py       # reporte HTML autocontenido + informe formal Markdown
 tests/              # pytest
 config.example.yaml
 ```

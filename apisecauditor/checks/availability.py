@@ -42,7 +42,7 @@ def run(target: Target, client) -> list[Finding]:
             id="avail-redirect",
             title=("Redirección a HTTP (downgrade)" if downgrade else "Redirección detectada"),
             severity=Severity.MEDIUM if downgrade else Severity.INFO,
-            status=Status.FAIL if downgrade else Status.INFO if False else Status.WARN,
+            status=Status.FAIL if downgrade else Status.WARN,
             check="availability", target=target.url, evidence=[probe],
             description=f"{probe.status_code} → {probe.redirected_to}.",
             remediation="Evitar downgrade a HTTP; redirigir siempre a HTTPS." if downgrade else

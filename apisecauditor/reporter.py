@@ -97,6 +97,218 @@ def _probe_html(p) -> str:
             + (f"<pre class='body'>{body}</pre>" if body else "") + "</div>")
 
 
+METHODOLOGY_ES = (
+    "Evaluación automática NO destructiva: sólo métodos seguros (GET/OPTIONS/HEAD) y "
+    "consultas de lectura; sin explotación, fuzzing ofensivo ni DoS. Verificaciones: "
+    "disponibilidad, cabeceras/CORS/TLS, autenticación y sesiones, superficie (métodos, "
+    "documentación/esquemas, introspección GraphQL) y postura de API alineada a OWASP API "
+    "Security Top 10 (2023). Apoyo opcional en runners externos no destructivos "
+    "(schemathesis sólo-lectura, nuclei no intrusivo, graphw00f fingerprint GraphQL, "
+    "jwt_tool decodificación local del token, importación SARIF). Toda la evidencia se "
+    "presenta con los secretos (tokens, credenciales, cookies) redactados."
+)
+LIMITATIONS_ES = (
+    "Los hallazgos marcados «por validar» (p. ej. BOLA/BFLA, SSRF, confusión de algoritmo "
+    "en JWT) requieren credenciales de dos perfiles, el esquema de la API o pruebas "
+    "controladas en entorno autorizado; no se confirman de forma automática y no deben "
+    "elevarse a vulnerabilidad sin esa verificación."
+)
+
+
+def _principal_risks(findings, limit: int = 5):
+    """Hallazgos accionables (fail/warn) ordenados por severidad; los 'limit' peores."""
+    actionable = [f for f in findings if f.status in (Status.FAIL, Status.WARN)]
+    actionable.sort(key=lambda f: (-f.severity.rank, 0 if f.status == Status.FAIL else 1, f.title))
+    return actionable[:limit]
+
+
+def _owasp_coverage_data(findings):
+    """Agrega hallazgos fail/warn por ítem OWASP API 2023. Devuelve lista de
+    (code, title, note, n, peor_severidad_valor|None)."""
+    agg: dict[str, list] = {code: [] for code, _, _ in OWASP_API_2023}
+    for f in findings:
+        if f.status not in (Status.FAIL, Status.WARN):
+            continue
+        item = _api_item(f)
+        if item in agg:
+            agg[item].append(f)
+    out = []
+    for code, title, note in OWASP_API_2023:
+        fs = agg[code]
+        worst = max((f.severity.rank for f in fs), default=0)
+        wl = next((s for s in Severity if s.rank == worst), None)
+        out.append((code, title, note, len(fs), wl.value if wl else None))
+    return out
+
+
+# --------------------------------------------------------------------------- #
+#  Reporte Markdown formal (para entrega / control de versiones / conversión)
+# --------------------------------------------------------------------------- #
+def _mdcell(s) -> str:
+    """Sanea una celda de tabla Markdown: sin saltos de línea ni pipes crudos."""
+    return str(s if s is not None else "").replace("|", "\\|").replace("\n", " ").strip()
+
+
+def _md_evidence(probe: dict) -> list[str]:
+    out: list[str] = []
+    meta = f"{probe.get('method')} {probe.get('url')}"
+    sc = probe.get("status_code")
+    if sc is not None:
+        meta += f"  ->  HTTP {sc} {probe.get('reason') or ''}".rstrip()
+    if probe.get("latency_ms") is not None:
+        meta += f"  ({probe.get('latency_ms')} ms)"
+    out.append(meta)
+    if probe.get("redirected_to"):
+        out.append(f"  -> redirige a: {probe.get('redirected_to')}")
+    if probe.get("tls_verified") is False:
+        out.append(f"  [!] TLS no verificado: {probe.get('tls_error') or 'sin detalle'}")
+    if probe.get("error"):
+        out.append(f"  error: {probe.get('error')}")
+    hdrs = probe.get("headers") or {}
+    for k, v in list(hdrs.items())[:10]:
+        out.append(f"  {k}: {v}")
+    body = (probe.get("body_snippet") or "").strip()
+    if body:
+        out.append("  cuerpo (fragmento):")
+        for bl in body.splitlines()[:10]:
+            out.append("    " + bl)
+    return out
+
+
+def render_markdown(summary: AuditSummary) -> str:
+    d = summary.to_dict()
+    counts = d["counts"]
+    findings = sorted(summary.findings,
+                      key=lambda f: (-f.severity.rank,
+                                     0 if f.status == Status.FAIL else 1, f.id))
+    L: list[str] = []
+    L.append("# Informe de Auditoría de Seguridad de APIs")
+    L.append("")
+    L.append(f"- **Herramienta:** api-sec-auditor v{d['tool_version']}")
+    L.append(f"- **Generado:** {d['finished_at'] or d['started_at']}")
+    L.append(f"- **Ventana de evaluación:** {d['started_at']} → {d['finished_at'] or '(en curso)'}")
+    L.append(f"- **Alcance (hosts autorizados):** {', '.join(d['scope']) or '(no definido)'}")
+    L.append(f"- **Objetivos evaluados:** {len(d['targets'])}")
+    L.append("")
+    L.append("> Uso exclusivo en auditorías autorizadas. Evidencia con secretos redactados. "
+             "Herramienta no destructiva (sin explotación ni DoS).")
+    L.append("")
+
+    # 1. Resumen ejecutivo
+    L.append("## 1. Resumen ejecutivo")
+    L.append("")
+    n_act = sum(1 for f in summary.findings if f.status in (Status.FAIL, Status.WARN))
+    L.append(f"Auditoría defensiva de {len(d['targets'])} objetivo(s). Se identificaron "
+             f"**{n_act} hallazgo(s)** accionables (confirmados o por validar), distribuidos así:")
+    L.append("")
+    L.append("| Severidad | Crítica | Alta | Media | Baja | Informativa |")
+    L.append("|---|---|---|---|---|---|")
+    L.append(f"| Hallazgos | {counts['Crítica']} | {counts['Alta']} | {counts['Media']} "
+             f"| {counts['Baja']} | {counts['Informativa']} |")
+    L.append("")
+    risks = _principal_risks(summary.findings)
+    if risks:
+        L.append("**Riesgos principales:**")
+        L.append("")
+        for f in risks:
+            estado = "confirmado" if f.status == Status.FAIL else "por validar"
+            L.append(f"- **[{f.severity.value}]** {f.title} — `{f.target}` "
+                     f"({f.owasp or 's/OWASP'}, {estado})")
+        L.append("")
+
+    # 2. Alcance y metodología
+    L.append("## 2. Alcance y metodología")
+    L.append("")
+    L.append("**Objetivos:**")
+    L.append("")
+    L.append("| Nombre | URL |")
+    L.append("|---|---|")
+    for t in d["targets"]:
+        L.append(f"| {_mdcell(t.get('name') or '—')} | {_mdcell(t.get('url'))} |")
+    L.append("")
+    L.append(f"**Metodología.** {METHODOLOGY_ES}")
+    L.append("")
+    L.append(f"**Limitaciones.** {LIMITATIONS_ES}")
+    L.append("")
+
+    # 3. Resumen de hallazgos
+    L.append("## 3. Resumen de hallazgos")
+    L.append("")
+    L.append("| ID | Severidad | Estado | Check | OWASP | Objetivo | Título |")
+    L.append("|---|---|---|---|---|---|---|")
+    for f in findings:
+        L.append(f"| {_mdcell(f.id)} | {_mdcell(f.severity.value)} | {_mdcell(f.status.value)} "
+                 f"| {_mdcell(f.check)} | {_mdcell(f.owasp)} | {_mdcell(f.target)} "
+                 f"| {_mdcell(f.title)} |")
+    if not findings:
+        L.append("| — | — | — | — | — | — | (sin hallazgos) |")
+    L.append("")
+
+    # 4. Cobertura OWASP API 2023
+    L.append("## 4. Cobertura OWASP API Security Top 10 (2023)")
+    L.append("")
+    L.append("| Ítem | Categoría | Cobertura del tool | Hallazgos | Sev. máx. |")
+    L.append("|---|---|---|---|---|")
+    for code, title, note, n, sev in _owasp_coverage_data(summary.findings):
+        L.append(f"| {code} | {_mdcell(title)} | {_mdcell(note)} | {n} | {sev or '—'} |")
+    L.append("")
+
+    # 5. Detalle técnico
+    L.append("## 5. Detalle técnico de hallazgos")
+    L.append("")
+    if not findings:
+        L.append("_No se registraron hallazgos._")
+        L.append("")
+    for f in findings:
+        L.append(f"### [{f.severity.value}] {f.id} — {f.title}")
+        L.append("")
+        L.append(f"- **Estado:** {f.status.value}")
+        L.append(f"- **Severidad:** {f.severity.value}")
+        L.append(f"- **Check:** {f.check}")
+        if f.owasp:
+            L.append(f"- **OWASP API 2023:** {f.owasp}")
+        if f.cwe:
+            L.append(f"- **CWE:** {f.cwe}")
+        L.append(f"- **Objetivo/método:** {f.target}")
+        L.append("")
+        L.append(f"**Descripción.** {f.description or '(sin descripción)'}")
+        L.append("")
+        if f.evidence:
+            L.append("**Evidencia (redactada):**")
+            L.append("")
+            L.append("```")
+            for i, p in enumerate(f.evidence, 1):
+                probe = p.__dict__ if hasattr(p, "__dict__") else p
+                L.append(f"[{i}] " + "\n".join(_md_evidence(probe)))
+            L.append("```")
+            L.append("")
+        if f.remediation:
+            L.append(f"**Remediación.** {f.remediation}")
+            L.append("")
+        if f.references:
+            L.append("**Referencias:** " + ", ".join(str(r) for r in f.references))
+            L.append("")
+
+    # 6. Runners externos
+    L.append("## 6. Herramientas externas (runners)")
+    L.append("")
+    if d["runners"]:
+        L.append("| Runner | Estado | Detalle | Hallazgos |")
+        L.append("|---|---|---|---|")
+        for r in d["runners"]:
+            L.append(f"| {_mdcell(r['name'])} | {_mdcell(r['status'])} "
+                     f"| {_mdcell((r.get('detail') or '')[:160])} | {len(r.get('findings', []))} |")
+    else:
+        L.append("_Ningún runner externo ejecutado._")
+    L.append("")
+    L.append("---")
+    L.append("")
+    L.append("_api-sec-auditor — uso exclusivo en auditorías autorizadas. "
+             "Evidencia con secretos redactados._")
+    L.append("")
+    return "\n".join(L)
+
+
 def render(summary: AuditSummary) -> str:
     d = summary.to_dict()
     counts = d["counts"]
@@ -105,6 +317,20 @@ def render(summary: AuditSummary) -> str:
         for s in ["Crítica", "Alta", "Media", "Baja", "Informativa"])
 
     findings = sorted(summary.findings, key=lambda f: (-f.severity.rank, f.status.value))
+
+    # Riesgos principales (para el resumen ejecutivo)
+    risks = _principal_risks(summary.findings)
+    risks_html = ""
+    if risks:
+        items = "".join(
+            f"<li><span class='sev' style='color:{_SEV_COLOR.get(f.severity.value)}'>&#9679;</span> "
+            f"<b>[{_esc(f.severity.value)}]</b> {_esc(f.title)} "
+            f"<span class='muted'>({_esc(f.owasp) or 's/OWASP'} · "
+            f"{'confirmado' if f.status.value == 'fail' else 'por validar'})</span> "
+            f"<div class='target'>{_esc(f.target)}</div></li>"
+            for f in risks)
+        risks_html = f"<p style='margin-bottom:4px'><b>Riesgos principales:</b></p><ul>{items}</ul>"
+
     rows = []
     for i, f in enumerate(findings):
         ev = "".join(_probe_html(p.__dict__ if hasattr(p, "__dict__") else p) for p in f.evidence)
@@ -175,7 +401,13 @@ th{{background:#fafbfc;font-size:12px;color:#555}}
 <main>
 <div class="card"><h2>Resumen Ejecutivo</h2>
 <p>Auditoría defensiva (sin explotación) de {len(d['targets'])} objetivo(s). Conteo de hallazgos (fail/warn) por severidad:</p>
-<div>{chips}</div></div>
+<div>{chips}</div>
+{risks_html}</div>
+
+<div class="card"><h2>Alcance y Metodología</h2>
+<p><b>Ventana:</b> {_esc(d['started_at'])} → {_esc(d['finished_at'] or '(en curso)')}</p>
+<p><b>Metodología.</b> {_esc(METHODOLOGY_ES)}</p>
+<p class="muted"><b>Limitaciones.</b> {_esc(LIMITATIONS_ES)}</p></div>
 
 <div class="card"><h2>Estado por Endpoint</h2>
 <table><thead><tr><th>Nombre</th><th>URL</th><th>Severidad máx.</th><th>Hallazgos</th></tr></thead>

@@ -3,6 +3,44 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/);
 versionado [SemVer](https://semver.org/lang/es/).
 
+## [0.3.0] - 2026-12-14
+
+### Añadido
+- **Unificación del arsenal como runners** (frontera de proceso, sin copiar código
+  de terceros ni acoplar su licencia):
+  - **graphw00f** (BSD-3) — `GraphwoofRunner`: *fingerprint* del motor GraphQL y
+    detección de endpoint (OWASP API9). Reconocimiento pasivo; corre con el `.venv`
+    propio de la herramienta, autolocalizado en el arsenal.
+  - **jwt_tool** (GPLv3) — `JwtToolRunner`: decodificación/análisis estructural
+    **local** del Bearer del objetivo (alg, claims, expiración). **No** se le pasan
+    `-t/-M/-X/-S/-T/-I/-C`: no envía peticiones ni forja/ataca tokens. Siembra un
+    `~/.jwt_tool/jwtconf.ini` válido si falta o está corrupto (evita el fallo de
+    `createConfig()` en Python ≥ 3.12).
+- **Informe formal en Markdown** (`reporter.render_markdown`, opción CLI `--md` y
+  campo en la GUI): resumen ejecutivo con riesgos principales, alcance/metodología/
+  limitaciones, resumen de hallazgos, cobertura OWASP API 2023, detalle técnico por
+  hallazgo con evidencia redactada y tabla de runners. Convertible a DOCX/PDF.
+- **GUI**: fila "Runners de API" (graphw00f / jwt_tool) que inyecta la selección en
+  la config, campo de salida Markdown y volcado del resultado de cada runner al Log.
+
+### Cambiado
+- **HTML**: resumen ejecutivo con **riesgos principales** y nueva tarjeta
+  **"Alcance y Metodología"** (ventana, metodología, limitaciones).
+- `base._run` de runners cierra `stdin` (evita que un binario externo quede a la
+  espera de entrada interactiva y cuelgue la auditoría).
+
+### Corregido
+- Condicionales muertos (`Status.INFO if False else …`) en `auth` y `availability`.
+
+### Seguridad
+- Se mantiene la disciplina no destructiva: solo `GET`/`OPTIONS`/`HEAD`, sin
+  payloads/fuzzing/verbos mutadores; graphw00f sólo reconocimiento y jwt_tool sólo
+  decodificación local. Tokens redactados también en los logs de comando.
+
+### Pruebas
+- Suite ampliada a **106 pruebas** (parsers de graphw00f/jwt_tool, siembra de
+  config, informe Markdown y mejoras del HTML).
+
 ## [0.2.1] - 2026-12-08
 
 ### Añadido
@@ -62,6 +100,7 @@ versionado [SemVer](https://semver.org/lang/es/).
   runners externos (Postman, Schemathesis, Nuclei, ZAP, SARIF/JSON); reporte
   HTML autocontenido; gate de alcance y redacción de secretos; CLI y GUI.
 
+[0.3.0]: https://github.com/RogerF5-Security/Api-Sec-Auditor/releases/tag/v0.3.0
 [0.2.1]: https://github.com/RogerF5-Security/Api-Sec-Auditor/releases/tag/v0.2.1
 [0.2.0]: https://github.com/RogerF5-Security/Api-Sec-Auditor/releases/tag/v0.2.0
 [0.1.0]: https://github.com/RogerF5-Security/Api-Sec-Auditor/releases/tag/v0.1.0

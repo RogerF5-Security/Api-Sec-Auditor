@@ -66,7 +66,7 @@ def _build_scope(cfg: dict, targets: list[Target], auto_scope: bool) -> Scope:
 def _build_runners(cfg: dict, sarif_paths: list[str]):
     """Instancia runners externos según config. Import perezoso para no exigir binarios."""
     from .runners import (PostmanRunner, SchemathesisRunner, NucleiRunner,
-                          ZapRunner, SarifImporter)
+                          ZapRunner, SarifImporter, GraphwoofRunner, JwtToolRunner)
     runners = []
     rc = cfg.get("runners", {}) or {}
     if rc.get("postman", {}).get("enabled"):
@@ -88,6 +88,14 @@ def _build_runners(cfg: dict, sarif_paths: list[str]):
                                     extra_args=n.get("extra_args")))
     if rc.get("zap", {}).get("enabled"):
         runners.append(ZapRunner())
+    if rc.get("graphw00f", {}).get("enabled"):
+        g = rc["graphw00f"]
+        runners.append(GraphwoofRunner(script=g.get("script"), python=g.get("python"),
+                                       timeout=g.get("timeout", 60), extra_args=g.get("extra_args")))
+    if rc.get("jwt_tool", {}).get("enabled"):
+        j = rc["jwt_tool"]
+        runners.append(JwtToolRunner(script=j.get("script"), python=j.get("python"),
+                                     token=j.get("token"), timeout=j.get("timeout", 60)))
     for sp in sarif_paths:
         runners.append(SarifImporter(path=sp))
     for sp in (rc.get("sarif_import", []) or []):
@@ -143,6 +151,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-c", "--config", required=True, help="Config YAML/JSON con targets y alcance.")
     p.add_argument("-o", "--output", default="reporte_api.html", help="Ruta del reporte HTML.")
     p.add_argument("--json", dest="json_out", default=None, help="Ruta opcional del volcado JSON.")
+    p.add_argument("--md", "--markdown", dest="md_out", default=None,
+                   help="Ruta opcional del informe formal en Markdown.")
     p.add_argument("--checks", default=None,
                    help="Lista de checks a ejecutar separados por coma "
                         "(availability,headers_cors_tls,auth,surface,api_posture). Por defecto: todos.")
@@ -178,6 +188,10 @@ def main(argv: list[str] | None = None) -> int:
         with open(args.json_out, "w", encoding="utf-8") as fh:
             json.dump(summary.to_dict(), fh, ensure_ascii=False, indent=2)
 
+    if args.md_out:
+        with open(args.md_out, "w", encoding="utf-8") as fh:
+            fh.write(reporter.render_markdown(summary))
+
     c = summary.counts()
     n_find = sum(1 for f in summary.findings if f.status in (Status.FAIL, Status.WARN))
     print(f"[+] Auditoría completa. Objetivos: {len(summary.targets)} · "
@@ -186,6 +200,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[+] Reporte HTML: {os.path.abspath(args.output)}")
     if args.json_out:
         print(f"[+] JSON:        {os.path.abspath(args.json_out)}")
+    if args.md_out:
+        print(f"[+] Markdown:    {os.path.abspath(args.md_out)}")
     return 0
 
 

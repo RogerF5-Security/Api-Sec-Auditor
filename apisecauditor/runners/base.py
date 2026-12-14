@@ -21,6 +21,9 @@ class BaseExternalRunner:
         proc = subprocess.run(
             args, shell=False, capture_output=True, text=True,
             encoding="utf-8", errors="replace",
+            # stdin cerrado: ningún binario externo debe poder quedarse esperando
+            # entrada interactiva (p. ej. jwt_tool / graphw00f) y colgar la auditoría.
+            stdin=subprocess.DEVNULL,
             timeout=timeout, cwd=cwd, check=False,
         )
         return proc.returncode, redact_text(proc.stdout or ""), redact_text(proc.stderr or "")

@@ -54,6 +54,25 @@ runners:
   zap:
     enabled: false        # Sólo passive/baseline; el active scan queda manual.
 
+  # graphw00f (BSD-3): fingerprint del motor GraphQL + detección de endpoint.
+  # Reconocimiento pasivo. Se autolocaliza en <arsenal>/graphw00f con su .venv;
+  # usa 'script'/'python' sólo si está en otra ruta.
+  graphw00f:
+    enabled: false
+    timeout: 60
+    # script: "C:/.../graphw00f/main.py"
+    # python: "C:/.../graphw00f/.venv/Scripts/python.exe"
+
+  # jwt_tool (GPLv3): SÓLO decodificación/análisis estructural LOCAL del Bearer
+  # del objetivo (no envía peticiones, no forja ni ataca). Si el target no trae
+  # auth_header con un JWT, se omite. Autolocaliza <arsenal>/jwt_tool y su .venv.
+  jwt_tool:
+    enabled: false
+    timeout: 60
+    # token: "eyJ..."     # opcional; por defecto toma el JWT del auth_header del target
+    # script: "C:/.../jwt_tool/jwt_tool.py"
+    # python: "C:/.../jwt_tool/.venv/Scripts/python.exe"
+
   # Importa hallazgos de otros escáneres (SARIF o JSON genérico).
   sarif_import:
     - "C:/ruta/a/resultados.sarif"

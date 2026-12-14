@@ -59,7 +59,7 @@ def run(target: Target, client) -> list[Finding]:
         elif no_auth.status_code == 405:
             out.append(Finding(
                 id="auth-method", title="Método no permitido sin credencial (405)",
-                severity=Severity.INFO, status=Status.INFO if False else Status.PASS,
+                severity=Severity.INFO, status=Status.PASS,
                 check="auth", target=target.url, evidence=[no_auth],
                 description="Responde 405; el endpoint probablemente requiere otro método (p. ej. POST)."))
 

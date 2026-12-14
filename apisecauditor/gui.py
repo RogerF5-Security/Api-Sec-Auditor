@@ -62,6 +62,13 @@ CHECK_PROFILES = {
     "Solo auth/superficie": ["auth", "surface", "api_posture"],
 }
 
+# Runners de herramientas de API que se autolocalizan en el arsenal (sin rutas).
+# (clave de config, etiqueta en la GUI)
+API_RUNNERS = [
+    ("graphw00f", "graphw00f (GraphQL)"),
+    ("jwt_tool", "jwt_tool (JWT)"),
+]
+
 SEV_COLORS = {
     "Crítica":     "#dc2626",
     "Alta":        "#ea580c",
@@ -122,6 +129,9 @@ def _run_audit_job(cfg: dict, args: SimpleNamespace, cancel_event: threading.Eve
     if args.json_out:
         with open(args.json_out, "w", encoding="utf-8") as fh:
             json.dump(summary.to_dict(), fh, ensure_ascii=False, indent=2)
+    if getattr(args, "md_out", None):
+        with open(args.md_out, "w", encoding="utf-8") as fh:
+            fh.write(reporter.render_markdown(summary))
 
     return summary, err_buf.getvalue(), True
 
@@ -159,6 +169,7 @@ class AuditorGUI:
         self.var_config = tk.StringVar(value=s.get("config", ""))
         self.var_output = tk.StringVar(value=s.get("output", "reporte_api.html"))
         self.var_json = tk.StringVar(value=s.get("json", ""))
+        self.var_md = tk.StringVar(value=s.get("md", ""))
         self.var_workdir = tk.StringVar(value=s.get("workdir", ""))
         self.var_timeout = tk.StringVar(value=str(s.get("timeout", "15")))
         self.var_autoscope = tk.BooleanVar(value=s.get("autoscope", False))
@@ -166,6 +177,9 @@ class AuditorGUI:
         self.var_autoopen = tk.BooleanVar(value=s.get("autoopen", True))
         saved_checks = s.get("checks") or CHECK_IDS
         self.var_checks = {cid: tk.BooleanVar(value=(cid in saved_checks)) for cid in CHECK_IDS}
+        saved_runners = s.get("api_runners") or []
+        self.var_runners = {name: tk.BooleanVar(value=(name in saved_runners))
+                            for name, _ in API_RUNNERS}
         self.sarif_files: list[str] = []
         self.recent: list[str] = [p for p in s.get("recent", []) if isinstance(p, str)]
 
@@ -266,6 +280,14 @@ class AuditorGUI:
                      width=130).pack(side="left", padx=(8, 0))
         r += 1
 
+        # Informe Markdown
+        self._label(body, "Informe Markdown (opcional):").grid(row=r, column=0, sticky="w", **pad)
+        row = self._frame(body); row.grid(row=r, column=1, sticky="ew", **pad)
+        self._entry(row, self.var_md).pack(side="left", fill="x", expand=True)
+        self._button(row, "Guardar como…", lambda: self._pick_save(self.var_md, ".md"),
+                     width=130).pack(side="left", padx=(8, 0))
+        r += 1
+
         # Checks
         self._label(body, "Checks:").grid(row=r, column=0, sticky="w", **pad)
         row = self._frame(body); row.grid(row=r, column=1, sticky="ew", **pad)
@@ -303,6 +325,15 @@ class AuditorGUI:
         self.lbl_sarif.pack(side="left", fill="x", expand=True)
         self._button(row, "Añadir…", self._add_sarif, width=100).pack(side="left", padx=(8, 0))
         self._button(row, "Limpiar", self._clear_sarif, width=90).pack(side="left", padx=(6, 0))
+        r += 1
+
+        # Runners de API (se autolocalizan en el arsenal; no destructivos)
+        self._label(body, "Runners de API:").grid(row=r, column=0, sticky="w", **pad)
+        row = self._frame(body); row.grid(row=r, column=1, sticky="ew", **pad)
+        for name, lbl in API_RUNNERS:
+            self._switch(row, lbl, self.var_runners[name]).pack(side="left", padx=(0, 16))
+        self._label(row, "(graphw00f: fingerprint del motor GraphQL · jwt_tool: decodifica el "
+                    "Bearer del objetivo, sin ataques)").pack(side="left", padx=(8, 0))
         r += 1
 
         # Acciones
@@ -422,6 +453,8 @@ class AuditorGUI:
             self.var_output.set(os.path.join(base, "reporte_api.html"))
         if not self.var_json.get():
             self.var_json.set(os.path.join(base, "reporte_api.json"))
+        if not self.var_md.get():
+            self.var_md.set(os.path.join(base, "reporte_api.md"))
 
     def _pick_config(self):
         p = filedialog.askopenfilename(
@@ -505,12 +538,14 @@ class AuditorGUI:
             config=config,
             output=output,
             json_out=(self.var_json.get().strip() or None),
+            md_out=(self.var_md.get().strip() or None),
             checks=",".join(selected),
             timeout=timeout,
             insecure=self.var_insecure.get(),
             auto_scope=self.var_autoscope.get(),
             sarif=list(self.sarif_files),
             workdir=(self.var_workdir.get().strip() or None),
+            api_runners=[name for name, _ in API_RUNNERS if self.var_runners[name].get()],
         )
 
     def _on_run(self):
@@ -537,6 +572,8 @@ class AuditorGUI:
         self._log(f"    Config:  {args.config}")
         self._log(f"    Checks:  {args.checks}")
         self._log(f"    Timeout: {args.timeout}s · auto-scope={args.auto_scope} · insecure={args.insecure}")
+        if getattr(args, "api_runners", None):
+            self._log(f"    Runners API: {', '.join(args.api_runners)}")
         if args.insecure:
             self._log("    [!] TLS SIN VERIFICAR (--insecure).")
 
@@ -553,6 +590,10 @@ class AuditorGUI:
     def _worker(self, args: SimpleNamespace):
         try:
             cfg = _load_config(args.config)
+            # Activa en la config los runners de API seleccionados en la GUI,
+            # preservando cualquier ajuste (script/python/timeout/token) del archivo.
+            for name in getattr(args, "api_runners", []) or []:
+                cfg.setdefault("runners", {}).setdefault(name, {})["enabled"] = True
             summary, stderr_text, written = _run_audit_job(cfg, args, self._cancel)
             self._queue.put(("done", summary, stderr_text, args, written))
         except SystemExit as e:
@@ -606,10 +647,17 @@ class AuditorGUI:
                   f"Hallazgos (fail/warn): {n} "
                   f"[C:{counts['Crítica']} A:{counts['Alta']} M:{counts['Media']} "
                   f"B:{counts['Baja']} I:{counts['Informativa']}]")
+        if summary.runners:
+            self._log(f"[{self._ts()}] Runners externos:")
+            for rres in summary.runners:
+                self._log(f"    · {rres.name}: {rres.status.value}"
+                          + (f" — {(rres.detail or '').strip()[:140]}" if rres.detail else ""))
         self._last_output = os.path.abspath(args.output)
         self._log(f"[+] Reporte HTML: {self._last_output}")
         if args.json_out:
             self._log(f"[+] JSON:        {os.path.abspath(args.json_out)}")
+        if getattr(args, "md_out", None):
+            self._log(f"[+] Markdown:    {os.path.abspath(args.md_out)}")
         self._set_state(self.btn_open, True)
         self._set_state(self.btn_csv, True)
 
@@ -803,11 +851,13 @@ class AuditorGUI:
             "config": self.var_config.get().strip(),
             "output": self.var_output.get().strip(),
             "json": self.var_json.get().strip(),
+            "md": self.var_md.get().strip(),
             "workdir": self.var_workdir.get().strip(),
             "timeout": self.var_timeout.get().strip(),
             "autoscope": bool(self.var_autoscope.get()),
             "autoopen": bool(self.var_autoopen.get()),
             "checks": [cid for cid in CHECK_IDS if self.var_checks[cid].get()],
+            "api_runners": [name for name, _ in API_RUNNERS if self.var_runners[name].get()],
             "recent": self.recent,
         }
 

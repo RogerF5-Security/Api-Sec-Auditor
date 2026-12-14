@@ -25,3 +25,8 @@ runs/
 gui_settings.json
 .DS_Store
 Thumbs.db
+
+# Artefactos de empaquetado
+*.egg-info/
+build/
+dist/
